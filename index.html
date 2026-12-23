@@ -1,0 +1,72 @@
+<!doctype html><html lang="ko"><head><meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<title>세종 한 끼</title>
+<link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/leaflet/1.9.4/leaflet.min.css">
+<style>
+:root{color-scheme:light;--bg:#eef3f1;--card:#fff;--ink:#14302b;--sub:#5c706b;--line:#d5e0dc;--main:#0d6b5c;--pin:#e4572e}
+@media(prefers-color-scheme:dark){:root{color-scheme:dark;--bg:#10201d;--card:#19302b;--ink:#e8f2ef;--sub:#9db4ae;--line:#2d4a43;--main:#5fc7b1;--pin:#ff7a50}}
+*{box-sizing:border-box;margin:0;padding:0}html,body{height:100%}
+body{font-family:-apple-system,"Apple SD Gothic Neo","Malgun Gothic",sans-serif;background:var(--bg);color:var(--ink)}
+#app{max-width:480px;height:100%;margin:auto;display:flex;flex-direction:column;padding-top:env(safe-area-inset-top)}
+header{padding:14px 16px 8px}h1{font-size:24px;letter-spacing:-.03em}
+input{width:100%;margin-top:10px;padding:11px 14px;border:1px solid var(--line);border-radius:10px;background:var(--card);color:var(--ink);font-size:15px}
+#chips{display:flex;gap:6px;overflow-x:auto;padding-top:8px}
+button{font:inherit;color:inherit;background:var(--card);border:1px solid var(--line);cursor:pointer}
+#chips button{border-radius:99px;padding:6px 13px;white-space:nowrap}
+#chips .on{background:var(--main);border-color:var(--main);color:var(--bg)}
+main{flex:1;position:relative;min-height:0}
+#map{position:absolute;inset:0;background:var(--line);z-index:0}
+#list{position:absolute;inset:0;overflow-y:auto;background:var(--bg);z-index:1;padding:0 16px}
+.row{display:flex;gap:10px;align-items:center;padding:13px 0;border-bottom:1px solid var(--line)}
+.row div{flex:1;cursor:pointer}.row b{font-size:16px}p{color:var(--sub);font-size:13px;margin-top:3px}
+.star{border:0;background:none;font-size:24px;color:var(--pin);width:40px}
+#sheet{position:absolute;left:10px;right:10px;bottom:10px;z-index:500;background:var(--card);border-radius:16px;padding:16px;border:1px solid var(--line)}
+.acts{display:flex;gap:8px;margin-top:12px}.acts a,.acts button{flex:1;text-align:center;padding:10px 0;border-radius:10px;border:1px solid var(--line);text-decoration:none;color:var(--ink);font-size:14px}
+nav{display:flex;border-top:1px solid var(--line);background:var(--card);padding-bottom:env(safe-area-inset-bottom)}
+nav button{flex:1;border:0;padding:14px;color:var(--sub)}nav .on{color:var(--main);font-weight:700}
+[hidden]{display:none!important}
+</style></head><body><div id="app">
+<header><h1>세종 한 끼</h1><input id="q" placeholder="가게 이름이나 메뉴 검색" aria-label="검색"><div id="chips"></div></header>
+<main><div id="map"></div><div id="list" hidden></div><div id="sheet" hidden></div></main>
+<nav><button data-t="map" class="on">지도</button><button data-t="list">목록</button><button data-t="fav">찜</button></nav></div>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/leaflet/1.9.4/leaflet.min.js"></script>
+<script>
+// 이름, 분류, 설명, 휴무·주의, 전화, 위도, 경도
+const D=[
+["밥꽃한상","한식","정갈한 1인 반상, 떡갈비·낙지새우덮밥","일요일 휴무","044-865-0696",36.504197,127.271632],
+["밥상차려주는집","한식","푸짐한 한 상, 가족 모임","","044-866-5133",36.495573,127.264747],
+["충실옥 뼈해장국","한식","뼈해장국·감자탕","일요일 휴무, 토요일 15시까지","044-864-9907",36.483175,127.259827],
+["청미관","한식","족발, 저녁 모임","대기 가능","050-71346-9234",36.491554,127.25864],
+["우리식당","한식","김치찌개·불고기 세트, 닭도리탕","일요일 휴무","044-866-8757",36.473558,127.288749],
+["뒤웅박고을","한식","장류 테마 한정식, 나들이","화요일 휴무","044-866-1114",36.675284,127.258878],
+["산장가든","고기","숯불갈비와 냉면","","044-867-3333",36.59997,127.262021],
+["올리부스","양식","감자수프·파스타·리소토","","050-71411-1928",36.495626,127.264908],
+["르가든블루","양식","뚝배기 파스타·연어 스테이크","토·일 휴무","",36.50115,127.258821],
+["피제리아 지알로","양식","금강 전망 화덕피자","","044-865-6641",36.479942,127.286818],
+["하나텐동","일식","바삭한 텐동","","050-71386-6360",36.495426,127.265336],
+["이바돔","일식","1984년부터 이어진 경양식 돈가스","수요일 휴무 후기 있음, 확인 필요","044-865-2366",36.602069,127.297366]];
+const $=s=>document.querySelector(s);
+let cat="전체",tab="map",fav=[];
+try{fav=JSON.parse(localStorage.getItem("sjfav"))||[]}catch(e){}
+let map,layer;
+if(window.L){map=L.map("map",{zoomControl:false}).setView([36.5,127.265],13);
+L.tileLayer("https://{s}.basemaps.cartocdn.com/rastertiles/voyager/{z}/{x}/{y}.png",{attribution:"© OpenStreetMap © CARTO"}).addTo(map);
+layer=L.layerGroup().addTo(map)}else $("#map").innerHTML="<p style='padding:20px'>지도를 불러오지 못했습니다. 인터넷에 연결한 뒤 다시 열거나 목록 탭을 이용하세요.</p>";
+const shown=()=>D.filter(d=>(cat=="전체"||d[1]==cat)&&(d[0]+d[2]).includes($("#q").value.trim())&&(tab!="fav"||fav.includes(d[0])));
+function toggle(n){fav=fav.includes(n)?fav.filter(x=>x!=n):[...fav,n];try{localStorage.setItem("sjfav",JSON.stringify(fav))}catch(e){}}
+function open(d){const q=encodeURIComponent("세종 "+d[0]),s=$("#sheet");
+s.hidden=false;s.innerHTML=`<b>${d[0]}</b><p>${d[1]}, ${d[2]}</p><p>${d[3]}</p><p>${d[4]}</p><div class="acts">
+<a href="https://map.naver.com/p/search/${q}" target="_blank" rel="noopener">네이버지도</a>
+<a href="https://map.kakao.com/link/search/${q}" target="_blank" rel="noopener">카카오맵</a>
+${d[4]?`<a href="tel:${d[4]}">전화</a>`:""}<button id="f">${fav.includes(d[0])?"찜 해제":"찜하기"}</button><button id="x">닫기</button></div>`;
+$("#f").onclick=()=>{toggle(d[0]);render();open(d)};$("#x").onclick=()=>s.hidden=true}
+function render(){const r=shown(),L_=$("#list");L_.hidden=tab=="map";
+if(layer){layer.clearLayers();r.forEach(d=>L.circleMarker([d[5],d[6]],{radius:10,color:"#fff",weight:3,fillColor:"#e4572e",fillOpacity:1}).bindTooltip(d[0]).on("click",()=>open(d)).addTo(layer))}
+L_.innerHTML=r.length?"":`<p style="padding:30px 0">${tab=="fav"&&!fav.length?"목록에서 ☆를 눌러 가게를 찜해 보세요.":"조건에 맞는 가게가 없습니다. 검색어나 분류를 바꿔 보세요."}</p>`;
+r.forEach(d=>{const e=document.createElement("div");e.className="row";e.innerHTML=`<div tabindex="0"><b>${d[0]}</b><p>${d[2]}</p><p>${d[3]}</p></div><button class="star" aria-label="찜">${fav.includes(d[0])?"★":"☆"}</button>`;
+e.firstChild.onclick=()=>open(d);e.firstChild.onkeydown=v=>{if(v.key=="Enter")open(d)};e.lastChild.onclick=()=>{toggle(d[0]);render()};L_.append(e)})}
+["전체","한식","양식","일식","고기"].forEach(c=>{const b=document.createElement("button");b.textContent=c;if(c==cat)b.className="on";
+b.onclick=()=>{cat=c;[...$("#chips").children].forEach(x=>x.className=x==b?"on":"");$("#sheet").hidden=true;render()};$("#chips").append(b)});
+document.querySelectorAll("nav button").forEach(b=>b.onclick=()=>{tab=b.dataset.t;document.querySelectorAll("nav button").forEach(x=>x.className=x==b?"on":"");$("#sheet").hidden=true;render();if(map)map.invalidateSize()});
+$("#q").oninput=render;render();
+</script></body></html>
